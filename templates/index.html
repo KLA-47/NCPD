@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Network Device Configurator System (NDCS)</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Auth Overlay (Login / First-Time Register) -->
+  <div id="auth-screen" class="auth-screen" hidden>
+    <div class="auth-dialog">
+      <div class="auth-header">
+        <img src="/static/logo.png" alt="NDCS Logo" class="brand-logo">
+        <span class="auth-brand-title">Network Device Configurator System</span>
+      </div>
+      <div class="panel auth-panel">
+        <form id="auth-form" class="auth-form" autocomplete="off">
+          <h2 id="auth-title" class="auth-title">Administrator Login</h2>
+          <div id="auth-error" class="inline-error" hidden></div>
+
+          <div id="auth-name-row" class="form-row" hidden>
+            <label for="auth-name">Name :</label>
+            <input id="auth-name" type="text" maxlength="100">
+          </div>
+          <div class="form-row">
+            <label for="auth-username">Username :</label>
+            <input id="auth-username" type="text" maxlength="50" required>
+          </div>
+          <div class="form-row">
+            <label for="auth-password">Password :</label>
+            <input id="auth-password" type="password" required>
+          </div>
+          <div id="auth-confirm-row" class="form-row" hidden>
+            <label for="auth-confirm">Confirm :</label>
+            <input id="auth-confirm" type="password">
+          </div>
+
+          <div class="auth-actions">
+            <button id="auth-submit" type="submit" class="btn btn-navy">Login</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="/static/logo.png" alt="NDCS Logo" class="brand-logo">
+        <div class="brand-text">
+          <div class="brand-title">Network Device Configurator System</div>
+          <div class="brand-sub">NDCS</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="admin-label" class="admin-label">Admin : -</span>
+        <button id="btn-add-admin" type="button" class="btn btn-top">Add Admin</button>
+        <button id="btn-history" type="button" class="btn btn-top">History</button>
+        <button id="btn-new-window" type="button" class="btn btn-top btn-top-bold">+ New Window</button>
+        <button id="btn-logout" type="button" class="btn btn-top">Logout</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Left Column: Connection + Controls + Status -->
+      <section class="left-col">
+        <div class="panel conn-panel">
+          <div class="panel-header">Connection</div>
+          <div class="panel-body conn-form">
+            <div class="form-row">
+              <label for="conn-ip">Ip :</label>
+              <input id="conn-ip" type="text" placeholder="192.168.1.1">
+            </div>
+            <div class="form-row">
+              <label for="conn-port">Port :</label>
+              <input id="conn-port" type="text" value="22">
+            </div>
+            <div class="form-row">
+              <label for="conn-user">User :</label>
+              <input id="conn-user" type="text" autocomplete="username">
+            </div>
+            <div class="form-row">
+              <label for="conn-pass">Pass :</label>
+              <input id="conn-pass" type="password" autocomplete="current-password">
+            </div>
+            <div class="form-row">
+              <label for="conn-type">Type :</label>
+              <select id="conn-type"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel ctrl-panel">
+          <div class="ctrl-buttons">
+            <button id="btn-connect" type="button" class="btn btn-connect">Connect</button>
+            <button id="btn-disconnect" type="button" class="btn btn-disconnect" disabled>Disconnect</button>
+          </div>
+          <div class="status-bar">
+            <span class="status-label">Status :</span>
+            <span id="status-dot" class="status-dot offline">&#9679;</span>
+            <span id="status-text" class="status-text">Offline</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Config Area + Log Terminal -->
+      <section class="right-col">
+        <div class="panel config-panel">
+          <div class="panel-header">Config Area</div>
+          <div class="panel-body config-body">
+            <div class="action-select-row">
+              <label for="select-action">Select Action :</label>
+              <select id="select-action"></select>
+            </div>
+            <div id="action-params" class="action-params"></div>
+            <div class="execute-row">
+              <button id="btn-execute" type="button" class="btn btn-execute" disabled>EXECUTE</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="terminal-wrap">
+          <div id="log-terminal" class="log-terminal" role="log" aria-live="polite"></div>
+        </div>
+
+        <div class="terminal-footer">
+          <button id="btn-clear-log" type="button" class="btn btn-clear">Clear log</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- History Modal -->
+  <div id="history-modal" class="modal-backdrop" hidden>
+    <div class="modal-window history-window">
+      <div class="modal-titlebar">
+        <span>NDCS - Config History</span>
+        <button id="btn-history-close" type="button" class="modal-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="history-table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Admin</th>
+                <th>Device</th>
+                <th>Action</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+        <pre id="history-output" class="history-output"></pre>
+        <div class="modal-footer">
+          <button id="btn-history-refresh" type="button" class="btn btn-navy">Refresh</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Admin Modal (Authenticated Admin Only) -->
+  <div id="add-admin-modal" class="modal-backdrop" hidden>
+    <div class="modal-window add-admin-window">
+      <div class="modal-titlebar">
+        <span>Create New Administrator</span>
+        <button id="btn-add-admin-close" type="button" class="modal-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="add-admin-form" class="auth-form" autocomplete="off">
+          <div id="add-admin-error" class="inline-error" hidden></div>
+          <div class="form-row">
+            <label for="new-admin-name">Name :</label>
+            <input id="new-admin-name" type="text" maxlength="100" required>
+          </div>
+          <div class="form-row">
+            <label for="new-admin-user">Username :</label>
+            <input id="new-admin-user" type="text" maxlength="50" required>
+          </div>
+          <div class="form-row">
+            <label for="new-admin-pass">Password :</label>
+            <input id="new-admin-pass" type="password" required>
+          </div>
+          <div class="form-row">
+            <label for="new-admin-confirm">Confirm :</label>
+            <input id="new-admin-confirm" type="password" required>
+          </div>
+          <div class="modal-footer">
+            <button type="submit" class="btn btn-navy">Create Account</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
