@@ -7,7 +7,7 @@ Network Device Configurator System (NDCS)
 ส่วนติดต่อผู้ใช้ (GUI) ออกแบบตาม Mockup ในรายงานโครงงาน (รูปที่ 3-11)
 
 ติดตั้ง :  pip install netmiko
-รัน     :  python ndcs.py
+รัน     :  python legacy/ndcs_tkinter.py  (เวอร์ชัน Desktop เดิม - เลิกพัฒนาแล้ว ใช้เว็บแทน)
 """
 
 import base64

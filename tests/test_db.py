@@ -29,6 +29,7 @@ def test_admin_create_login_and_validation(tmp_path: Path) -> None:
         "admin_id": admin_id,
         "name": "Network Admin",
         "username": "netadmin",
+        "role": "owner",
     }
     assert db.login("netadmin", "WrongPass") is None
     assert db.login("unknown", "StrongPass123") is None
@@ -86,3 +87,29 @@ def test_config_log_add_and_get(tmp_path: Path) -> None:
     assert logs[0]["hostname"] == "CORE-SW"
     assert logs[0]["ip_address"] == "10.0.0.1"
     assert logs[0]["template_name"] == "Create VLAN"
+
+
+def test_device_identity_is_host_and_port_and_password_not_stored(tmp_path: Path) -> None:
+    db_file = tmp_path / "ndcs.db"
+    db = Database(db_path=db_file)
+    a = db.upsert_device("R1", "192.168.56.10", "Cisco IOS", port=5001)
+    b = db.upsert_device("R2", "192.168.56.10", "Cisco IOS", port=5002)
+    assert a != b  # GNS3: same host, different console/SSH ports
+    assert db.upsert_device("R1-renamed", "192.168.56.10", "Cisco IOS", port=5001) == a
+    assert db.upsert_device("fqdn", "core-sw1.lab.example.local", "Cisco IOS") > 0
+
+    with sqlite3.connect(db_file) as conn:
+        rows = conn.execute("SELECT ssh_password FROM DEVICE").fetchall()
+    assert all(r[0] is None for r in rows)
+
+
+def test_migration_adds_device_port(tmp_path: Path) -> None:
+    db_file = tmp_path / "old.db"
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            "CREATE TABLE DEVICE(device_id INTEGER PRIMARY KEY AUTOINCREMENT, hostname VARCHAR(100), "
+            "ip_address VARCHAR(15), device_type VARCHAR(50), ssh_password VARCHAR(255))"
+        )
+        conn.execute("INSERT INTO DEVICE(hostname, ip_address) VALUES ('SW', '10.0.0.1')")
+    db = Database(db_path=db_file)
+    assert db.upsert_device("SW", "10.0.0.1", "Cisco IOS") == 1

@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Any
 
-from core.builders import build_action_commands
+from core.builders import build_action_commands, is_save_action
 from core.netmiko_wrapper import DeviceConnectionError
 from db.database import Database
 from web.session_manager import SSHSessionManager
@@ -113,6 +113,9 @@ class JobManager:
         try:
             if job.is_show:
                 job.append_line(f"> Sending command: {job.commands[0]}")
+            elif is_save_action(job.action_name):
+                job.append_line("> Saving running-config to startup-config...")
+                job.append_line(f"   {job.commands[0]}")
             else:
                 if vendor == "cisco":
                     job.append_line("> Entering configuration mode...")
@@ -152,7 +155,7 @@ class JobManager:
                 job.connected = True
         except DeviceConnectionError as exc:
             status = "Fail"
-            record = f"{job.commands}\nError: {exc}"
+            record = "\n".join(job.commands) + f"\n--- error ---\n{exc}"
             job.append_line(f"> Error: {exc}", "err")
             with job.lock:
                 job.success = False
@@ -161,7 +164,7 @@ class JobManager:
                 job.connected = False
         except Exception as exc:
             status = "Fail"
-            record = f"{job.commands}\nError: {exc}"
+            record = "\n".join(job.commands) + f"\n--- error ---\n{type(exc).__name__}: {exc}"
             job.append_line("> Error: เกิดข้อผิดพลาดระหว่างส่งคำสั่งไปยังอุปกรณ์", "err")
             with job.lock:
                 job.success = False

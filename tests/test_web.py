@@ -37,6 +37,7 @@ def _make_test_config(
         ssh_idle_timeout_minutes=30,
         login_max_attempts=login_max_attempts,
         login_lockout_seconds=login_lockout_seconds,
+        ssh_strict_host_key=False,
     )
 
 
@@ -470,3 +471,51 @@ def test_frontend_index_and_static_assets(tmp_path: Path) -> None:
     assert client.get("/static/style.css").status_code == 200
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/logo.png").status_code == 200
+
+
+def test_content_security_policy_header(tmp_path: Path) -> None:
+    client = create_app(cfg=_make_test_config(tmp_path)).test_client()
+    csp = client.get("/api/health").headers["Content-Security-Policy"]
+    assert "default-src 'self'" in csp
+    assert "frame-ancestors 'none'" in csp
+
+
+def test_proxyfix_only_when_trust_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    import wsgi
+
+    base = _make_test_config(tmp_path)
+    for trust, expected_ip in ((False, "127.0.0.1"), (True, "203.0.113.9")):
+        monkeypatch.setattr(wsgi, "load_config", lambda b=base, t=trust: replace(b, trust_proxy=t))
+        app, _cfg = wsgi.build_application()
+        seen: dict[str, str] = {}
+
+        @app.get("/_ip")
+        def _ip() -> str:
+            from flask import request
+
+            seen["ip"] = request.remote_addr or ""
+            return "ok"
+
+        app.test_client().get(
+            "/_ip",
+            headers={"X-Forwarded-For": "203.0.113.9"},
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        assert seen["ip"] == expected_ip
+
+
+def test_frontend_js_syntax() -> None:
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js not installed")
+    proc = subprocess.run(
+        [node, "--check", str(BASE_DIR / "static" / "app.js")],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr

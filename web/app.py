@@ -10,6 +10,7 @@ import atexit
 from datetime import timedelta
 from functools import wraps
 import hmac
+import ipaddress
 import math
 import secrets
 import threading
@@ -20,12 +21,13 @@ from flask import Flask, jsonify, render_template, request, session
 
 from config import AppConfig, load_config
 from core.builders import ACTIONS, DEVICE_TYPES, SHOW_COMMANDS
+from core.host_keys import HostKeyMismatchError, HostKeyStore, HostKeyUnknownError
 from core.netmiko_wrapper import (
     DeviceAuthError,
     DeviceConnectionError,
     DeviceTimeoutError,
 )
-from db.database import Database
+from db.database import ROLE_OWNER, Database
 from web.jobs import JobManager
 from web.session_manager import SSHSessionManager, validate_tab_id
 
@@ -94,6 +96,13 @@ def _json_body() -> dict[str, Any]:
     return data
 
 
+def _is_loopback(addr: str | None) -> bool:
+    try:
+        return ipaddress.ip_address(addr or "").is_loopback
+    except ValueError:
+        return False
+
+
 def _extract_tab_id(data: dict[str, Any] | None = None) -> str:
     raw = request.headers.get("X-Tab-Id")
     if raw is None and data is not None:
@@ -118,6 +127,11 @@ def create_app(
     manager = ssh_manager or SSHSessionManager(
         ssh_timeout=app_cfg.ssh_timeout,
         idle_timeout_minutes=app_cfg.ssh_idle_timeout_minutes,
+        host_key_store=(
+            HostKeyStore(app_cfg.effective_known_hosts_path)
+            if app_cfg.ssh_strict_host_key
+            else None
+        ),
     )
     job_manager = JobManager(ssh_manager=manager, database=database)
     rate_limiter = LoginRateLimiter(
@@ -150,19 +164,68 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+            "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+            "form-action 'self'"
+        )
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    def _current_admin() -> dict[str, Any] | None:
+        """อ่านผู้ใช้จาก session แล้วยืนยันกับฐานข้อมูล (บัญชีที่ถูกลบ/เปลี่ยนสิทธิ์มีผลทันที)"""
+        admin = session.get("admin")
+        if not isinstance(admin, dict) or "admin_id" not in admin:
+            return None
+        fresh = database.get_admin(int(admin["admin_id"]))
+        if fresh is None:
+            session.pop("admin", None)
+            return None
+        if fresh != admin:
+            session["admin"] = fresh
+        return fresh
+
     def require_auth(fn: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            admin = session.get("admin")
-            if not isinstance(admin, dict) or "admin_id" not in admin:
+            if _current_admin() is None:
                 return jsonify({"error": "กรุณาเข้าสู่ระบบก่อนใช้งาน"}), 401
             return fn(*args, **kwargs)
 
         return wrapper
+
+    def require_owner(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            admin = _current_admin()
+            if admin is None:
+                return jsonify({"error": "กรุณาเข้าสู่ระบบก่อนใช้งาน"}), 401
+            if admin.get("role") != ROLE_OWNER:
+                return jsonify({"error": "เฉพาะ Owner เท่านั้นที่ทำรายการนี้ได้"}), 403
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    def _first_admin_allowed(provided_token: str) -> tuple[bool, str]:
+        """ตรวจว่าการสร้างแอดมินคนแรกผ่านเว็บได้รับอนุญาตหรือไม่"""
+        if app_cfg.setup_token:
+            if provided_token and hmac.compare_digest(provided_token, app_cfg.setup_token):
+                return True, ""
+            return False, "Setup Token ไม่ถูกต้อง"
+        if app_cfg.env == "development" and _is_loopback(request.remote_addr):
+            return True, ""
+        return False, (
+            "ยังไม่มีผู้ดูแลระบบ กรุณาสร้างบัญชีแรกบนเครื่อง Server ด้วยคำสั่ง "
+            "python scripts/create_admin.py หรือกำหนด NDCS_SETUP_TOKEN"
+        )
+
+    def _setup_token_required() -> bool:
+        if database.has_admin():
+            return False
+        if app_cfg.setup_token:
+            return True
+        return not (app_cfg.env == "development" and _is_loopback(request.remote_addr))
 
     def require_csrf(fn: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(fn)
@@ -188,13 +251,14 @@ def create_app(
     # ------------------------------------------------------------------ Auth
     @app.get("/api/auth/status")
     def auth_status() -> Any:
-        admin = session.get("admin")
+        admin = _current_admin()
         csrf_token = _get_or_create_csrf_token()
         return jsonify(
             {
-                "authenticated": isinstance(admin, dict) and "admin_id" in admin,
+                "authenticated": admin is not None,
                 "has_admin": database.has_admin(),
-                "admin": admin if isinstance(admin, dict) else None,
+                "setup_token_required": _setup_token_required(),
+                "admin": admin,
                 "csrf_token": csrf_token,
             }
         )
@@ -202,13 +266,23 @@ def create_app(
     @app.post("/api/auth/register")
     @require_csrf
     def register() -> Any:
-        current_admin = session.get("admin")
-        if database.has_admin() and not (
-            isinstance(current_admin, dict) and "admin_id" in current_admin
-        ):
-            return jsonify({"error": "กรุณาเข้าสู่ระบบผู้ดูแลก่อนสร้างบัญชีเพิ่ม"}), 403
+        current_admin = _current_admin()
         try:
             data = _json_body()
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        if database.has_admin():
+            if current_admin is None:
+                return jsonify({"error": "กรุณาเข้าสู่ระบบผู้ดูแลก่อนสร้างบัญชีเพิ่ม"}), 403
+            if current_admin.get("role") != ROLE_OWNER:
+                return jsonify({"error": "เฉพาะ Owner เท่านั้นที่สร้างบัญชีผู้ดูแลได้"}), 403
+        else:
+            allowed, reason = _first_admin_allowed(str(data.get("setup_token", "")).strip())
+            if not allowed:
+                return jsonify({"error": reason}), 403
+
+        try:
             username = str(data.get("username", ""))
             password = str(data.get("password", ""))
             confirm = str(data.get("confirm_password", ""))
@@ -220,7 +294,7 @@ def create_app(
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
-        if not isinstance(current_admin, dict):
+        if current_admin is None:
             session.clear()
             session.permanent = True
             session["admin"] = admin
@@ -285,6 +359,25 @@ def create_app(
         csrf_token = _get_or_create_csrf_token()
         return jsonify({"logged_out": True, "csrf_token": csrf_token})
 
+    # ------------------------------------------------------------------ Admin management (Owner)
+    @app.get("/api/admins")
+    @require_owner
+    def list_admins() -> Any:
+        return jsonify({"admins": database.list_admins()})
+
+    @app.delete("/api/admins/<int:target_id>")
+    @require_owner
+    @require_csrf
+    def delete_admin(target_id: int) -> Any:
+        try:
+            deleted = database.delete_admin(target_id)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if not deleted:
+            return jsonify({"error": "ไม่พบบัญชีผู้ดูแลที่ระบุ"}), 404
+        manager.disconnect_admin_sessions(target_id)
+        return jsonify({"deleted": True, "admin_id": target_id})
+
     # ------------------------------------------------------------------ Actions & Device
     @app.get("/api/actions")
     @require_auth
@@ -328,6 +421,7 @@ def create_app(
     @require_csrf
     def connect_device() -> Any:
         admin_id = int(session["admin"]["admin_id"])
+        is_owner = session["admin"].get("role") == ROLE_OWNER
         try:
             data = _json_body()
             tab_id = _extract_tab_id(data)
@@ -337,6 +431,9 @@ def create_app(
             password = data.get("password", "")
             device_type = data.get("device_type", "")
             secret = data.get("secret")
+            trust_fp = data.get("trust_fingerprint")
+            if trust_fp is not None and not isinstance(trust_fp, str):
+                raise ValueError("trust_fingerprint ไม่ถูกต้อง")
 
             entry = manager.connect(
                 admin_id=admin_id,
@@ -347,9 +444,41 @@ def create_app(
                 device_label=device_type,
                 tab_id=tab_id,
                 secret=secret,
+                trust_fingerprint=trust_fp,
+                allow_replace_host_key=is_owner,
             )
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
+        except HostKeyUnknownError as exc:
+            return (
+                jsonify(
+                    {
+                        "error": str(exc),
+                        "hostkey": "unknown",
+                        "host": exc.host,
+                        "port": exc.port,
+                        "fingerprint": exc.fingerprint,
+                        "key_type": exc.key_type,
+                    }
+                ),
+                428,
+            )
+        except HostKeyMismatchError as exc:
+            return (
+                jsonify(
+                    {
+                        "error": str(exc),
+                        "hostkey": "mismatch",
+                        "host": exc.host,
+                        "port": exc.port,
+                        "fingerprint": exc.fingerprint,
+                        "key_type": exc.key_type,
+                        "known_fingerprints": exc.known_fingerprints,
+                        "can_replace": is_owner,
+                    }
+                ),
+                409,
+            )
         except DeviceAuthError as exc:
             return jsonify({"error": str(exc)}), 401
         except DeviceTimeoutError as exc:
@@ -359,11 +488,12 @@ def create_app(
 
         warning: str | None = None
         try:
+            # ไม่เก็บรหัสผ่าน SSH ลงฐานข้อมูล (ใช้เฉพาะตอนเชื่อมต่อแล้วทิ้ง)
             device_id = database.upsert_device(
                 hostname=entry.hostname,
                 ip_address=entry.host,
                 device_type=entry.device_label,
-                ssh_password=str(password),
+                port=entry.port,
             )
             manager.set_device_id(admin_id=admin_id, tab_id=tab_id, device_id=device_id)
         except Exception:
@@ -439,6 +569,55 @@ def create_app(
             202,
         )
 
+    MAX_MULTI_TARGETS = 50
+
+    @app.get("/api/sessions")
+    @require_auth
+    def list_sessions() -> Any:
+        admin_id = int(session["admin"]["admin_id"])
+        return jsonify({"sessions": manager.list_sessions(admin_id)})
+
+    @app.post("/api/execute-multi")
+    @require_auth
+    @require_csrf
+    def execute_multi() -> Any:
+        """ส่ง Action เดียวกันไปยังหลายอุปกรณ์ที่เชื่อมต่ออยู่ (แต่ละเครื่องรันขนานกันคนละ Job)"""
+        admin_id = int(session["admin"]["admin_id"])
+        try:
+            data = _json_body()
+            action_name = data.get("action")
+            values = data.get("values", {})
+            raw_tabs = data.get("tab_ids")
+            if not isinstance(action_name, str) or not isinstance(values, dict):
+                raise ValueError("กรุณาระบุ action และ values ให้ถูกต้อง")
+            if not isinstance(raw_tabs, list) or not raw_tabs:
+                raise ValueError("กรุณาเลือกอุปกรณ์อย่างน้อย 1 เครื่อง")
+            tab_ids = list(dict.fromkeys(validate_tab_id(t) for t in raw_tabs))
+            if len(tab_ids) > MAX_MULTI_TARGETS:
+                raise ValueError(f"เลือกอุปกรณ์ได้ไม่เกิน {MAX_MULTI_TARGETS} เครื่องต่อครั้ง")
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        results: list[dict[str, Any]] = []
+        for tab_id in tab_ids:
+            item: dict[str, Any] = {"tab_id": tab_id}
+            try:
+                entry = manager.get_session(admin_id, tab_id)
+                item.update(hostname=entry.hostname, host=entry.host, port=entry.port)
+                job = job_manager.start_job(
+                    admin_id=admin_id,
+                    tab_id=tab_id,
+                    action_name=action_name,
+                    values=values,
+                )
+                item.update(job_id=job.job_id, commands=job.commands, is_show=job.is_show)
+            except (ValueError, DeviceConnectionError) as exc:
+                item["error"] = str(exc)
+            results.append(item)
+
+        started = sum(1 for r in results if "job_id" in r)
+        return jsonify({"results": results, "started": started}), (202 if started else 400)
+
     @app.get("/api/log")
     @require_auth
     def poll_log() -> Any:
@@ -469,7 +648,9 @@ def create_app(
             limit = int(raw_limit)
         except ValueError:
             return jsonify({"error": "limit ต้องเป็นตัวเลข"}), 400
-        logs = database.get_logs(limit=limit)
-        return jsonify({"logs": logs})
+        admin = session["admin"]
+        scope_id = None if admin.get("role") == ROLE_OWNER else int(admin["admin_id"])
+        logs = database.get_logs(limit=limit, admin_id=scope_id)
+        return jsonify({"logs": logs, "scope": "all" if scope_id is None else "own"})
 
     return app

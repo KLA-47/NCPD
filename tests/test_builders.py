@@ -163,8 +163,9 @@ class TestAllActionsSuccess:
 
 
 class TestActionsErrorsAndInjections:
-    def test_all_nine_actions_registered(self) -> None:
-        assert len(ACTIONS) == 9
+    def test_all_actions_registered(self) -> None:
+        assert len(ACTIONS) == 10
+        assert "Save Config" in ACTIONS
 
     @pytest.mark.parametrize(
         ("action", "values"),

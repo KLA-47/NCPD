@@ -175,3 +175,25 @@ class TestNetmikoClient:
         client = NetmikoClient()
         with pytest.raises(DeviceConnectionError):
             client.execute_action("Show Command", {"command": "show version"})
+
+
+def test_save_config_uses_netmiko_save_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.builders import build_action_commands
+
+    fake_conn = MagicMock()
+    fake_conn.check_enable_mode.return_value = True
+    fake_conn.find_prompt.return_value = "R1#"
+    fake_conn.is_alive.return_value = True
+    fake_conn.save_config.return_value = "Building configuration...\n[OK]"
+    monkeypatch.setattr("core.netmiko_wrapper.ConnectHandler", MagicMock(return_value=fake_conn))
+
+    client = NetmikoClient()
+    client.connect("10.0.0.1", 22, "u", "p", "Cisco IOS")
+    res = client.execute_action("Save Config", {})
+    assert res.success is True
+    assert res.commands == ["write memory"]
+    fake_conn.save_config.assert_called_once()
+    fake_conn.send_config_set.assert_not_called()
+
+    with pytest.raises(ValueError, match="MikroTik"):
+        build_action_commands("Save Config", {}, "mikrotik")

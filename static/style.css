@@ -572,3 +572,63 @@ body {
     grid-column: 2;
   }
 }
+
+/* ---- Admin management / auth hint ---- */
+.auth-hint {
+  font-size: 12px;
+  color: #555;
+  margin: 4px 0 8px;
+  line-height: 1.4;
+}
+.modal-subtitle {
+  font-size: 14px;
+  margin: 12px 0 6px;
+}
+.admin-table-wrap {
+  max-height: 180px;
+}
+.btn-small {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+.btn-danger {
+  background: #c62828;
+  color: #fff;
+}
+
+/* ---- Multi-device target ---- */
+.multi-target {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.multi-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.multi-panel {
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid #c9c9c9;
+  background: #fafafa;
+}
+.multi-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.multi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.multi-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}

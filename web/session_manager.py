@@ -20,6 +20,7 @@ from core.netmiko_wrapper import (
     ExecutionResult,
     NetmikoClient,
 )
+from core.host_keys import HostKeyStore
 from core.validation import v_host, v_port
 
 TAB_ID_RE = re.compile(r"\A[A-Za-z0-9_\-]{1,64}\Z")
@@ -70,8 +71,10 @@ class SSHSessionManager:
         idle_timeout_minutes: int = 30,
         cleanup_interval_seconds: float = 30.0,
         client_factory: Callable[[int], NetmikoClient] | None = None,
+        host_key_store: HostKeyStore | None = None,
     ) -> None:
         self.ssh_timeout = ssh_timeout
+        self.host_key_store = host_key_store
         self.idle_timeout_seconds = max(1.0, float(idle_timeout_minutes) * 60.0)
         self._cleanup_interval = float(cleanup_interval_seconds)
         self._client_factory = client_factory or (lambda t: NetmikoClient(timeout=t))
@@ -122,8 +125,13 @@ class SSHSessionManager:
         device_label: str,
         tab_id: str = "default",
         secret: str | None = None,
+        trust_fingerprint: str | None = None,
+        allow_replace_host_key: bool = False,
     ) -> ManagedSession:
-        """เปิด SSH Session ใหม่สำหรับ (admin_id, tab_id) ภายใต้ per-device lock"""
+        """
+        เปิด SSH Session ใหม่สำหรับ (admin_id, tab_id) ภายใต้ per-device lock
+        ถ้ามี host_key_store จะตรวจ Host Key ก่อนส่งรหัสผ่านไปยังอุปกรณ์
+        """
         clean_tab = validate_tab_id(tab_id)
         self.cleanup_expired()
         clean_host = v_host(host)
@@ -135,6 +143,16 @@ class SSHSessionManager:
         self.disconnect(admin_id=admin_id, tab_id=clean_tab)
 
         with dev_lock:
+            known_hosts_file: str | None = None
+            if self.host_key_store is not None:
+                self.host_key_store.verify(
+                    clean_host,
+                    clean_port,
+                    self.ssh_timeout,
+                    trust_fingerprint=trust_fingerprint,
+                    allow_replace=allow_replace_host_key,
+                )
+                known_hosts_file = str(self.host_key_store.path)
             client = self._client_factory(self.ssh_timeout)
             hostname = client.connect(
                 host=clean_host,
@@ -144,6 +162,7 @@ class SSHSessionManager:
                 device_type=device_label,
                 secret=secret,
                 timeout=self.ssh_timeout,
+                known_hosts_file=known_hosts_file,
             )
             sid = secrets.token_urlsafe(24)
             entry = ManagedSession(
@@ -252,6 +271,23 @@ class SSHSessionManager:
             "device_type": entry.device_label,
             "vendor": entry.client.vendor,
         }
+
+    def list_sessions(self, admin_id: int) -> list[dict[str, Any]]:
+        """รายการ SSH Session ที่เปิดอยู่ทั้งหมดของผู้ดูแลรายนี้ (ทุกแท็บ) สำหรับส่งคำสั่งหลายอุปกรณ์"""
+        self.cleanup_expired()
+        with self._registry_lock:
+            entries = [e for (aid, _tab), e in self._sessions.items() if aid == admin_id]
+        return [
+            {
+                "tab_id": e.tab_id,
+                "hostname": e.hostname,
+                "host": e.host,
+                "port": e.port,
+                "device_type": e.device_label,
+                "vendor": e.client.vendor,
+            }
+            for e in sorted(entries, key=lambda x: (x.hostname, x.host, x.port))
+        ]
 
     def close_all(self) -> None:
         """หยุด background timer และปิดทุก SSH Session เมื่อปิดเซิร์ฟเวอร์"""

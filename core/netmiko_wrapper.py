@@ -11,15 +11,16 @@ import re
 from typing import Any
 
 from netmiko import ConnectHandler
+from paramiko.ssh_exception import BadHostKeyException
 from netmiko.exceptions import (
     NetmikoAuthenticationException,
     NetmikoTimeoutException,
 )
 
-from core.builders import DEVICE_TYPES, build_action_commands
+from core.builders import DEVICE_TYPES, build_action_commands, is_save_action
 from core.validation import v_host, v_port, v_vendor
 
-# ข้อความ error จากอุปกรณ์ (อ้างอิงจาก ndcs.py)
+# ข้อความ error จากอุปกรณ์ (อ้างอิงจาก legacy/ndcs_tkinter.py)
 CISCO_ERR_RE = re.compile(r"^\s*%\s.*$|Command rejected.*", re.MULTILINE)
 MIKROTIK_ERR_RE = re.compile(
     r"^.*(failure:|bad command name|syntax error|expected end of command|no such item|invalid value).*$",
@@ -101,8 +102,12 @@ class NetmikoClient:
         device_type: str,
         secret: str | None = None,
         timeout: int | None = None,
+        known_hosts_file: str | None = None,
     ) -> str:
-        """เชื่อมต่อ SSH ไปยังอุปกรณ์และคืนค่า Hostname จาก prompt"""
+        """
+        เชื่อมต่อ SSH ไปยังอุปกรณ์และคืนค่า Hostname จาก prompt
+        known_hosts_file: ถ้าระบุ จะตรวจ Host Key แบบ strict (ปฏิเสธ Key ที่ไม่อยู่ในไฟล์)
+        """
         clean_host = v_host(host)
         clean_port = v_port(port)
         if not isinstance(username, str) or not username.strip():
@@ -126,6 +131,15 @@ class NetmikoClient:
             "banner_timeout": effective_timeout,
             "timeout": max(30, effective_timeout),
         }
+        if known_hosts_file:
+            params.update(
+                {
+                    "ssh_strict": True,
+                    "system_host_keys": False,
+                    "alt_host_keys": True,
+                    "alt_key_file": known_hosts_file,
+                }
+            )
 
         try:
             conn = ConnectHandler(**params)
@@ -143,6 +157,10 @@ class NetmikoClient:
             ) from exc
         except NetmikoWrapperError:
             raise
+        except BadHostKeyException as exc:
+            raise DeviceConnectionError(
+                f"Host Key ของ {clean_host}:{clean_port} ไม่ตรงกับที่บันทึกไว้ - ยกเลิกการเชื่อมต่อ"
+            ) from exc
         except Exception as exc:
             msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
             raise DeviceConnectionError(msg) from exc
@@ -201,7 +219,10 @@ class NetmikoClient:
                 is_show=True,
             )
 
-        out = self.conn.send_config_set(cmds, cmd_verify=False, read_timeout=read_timeout)
+        if is_save_action(action_name):
+            out = self.conn.save_config()
+        else:
+            out = self.conn.send_config_set(cmds, cmd_verify=False, read_timeout=read_timeout)
         errors = detect_cli_errors(out, self.vendor)
         return ExecutionResult(
             success=not errors,

@@ -157,9 +157,17 @@ def build_show(values: Mapping[str, Any], vendor: str) -> list[str]:
     return [SHOW_COMMANDS[cmd_key][checked_vendor]]
 
 
+def build_save_config(values: Mapping[str, Any], vendor: str) -> list[str]:
+    """บันทึก running-config ลง startup-config (Cisco) - MikroTik บันทึกอัตโนมัติอยู่แล้ว"""
+    checked_vendor = v_vendor(vendor)
+    if checked_vendor == "mikrotik":
+        raise ValueError("MikroTik RouterOS บันทึกค่าอัตโนมัติ ไม่ต้องสั่ง Save Config")
+    return ["write memory"]
+
+
 IFACE_HINT = "เช่น Gi0/1, Gi0/2"
 
-# โครงสร้าง Action ทั้ง 9 รายการตาม ndcs.py
+# โครงสร้าง Action ทั้งหมด (key "save" = ใช้ save_config ของ Netmiko แทน send_config_set)
 ACTIONS: dict[str, dict[str, Any]] = {
     "Create VLAN": {
         "fields": [
@@ -226,7 +234,18 @@ ACTIONS: dict[str, dict[str, Any]] = {
         "build": build_show,
         "show": True,
     },
+    "Save Config": {
+        "fields": [],
+        "build": build_save_config,
+        "show": False,
+        "save": True,
+    },
 }
+
+
+def is_save_action(action_name: str) -> bool:
+    """Action นี้เป็นการบันทึก config ถาวร (write memory) หรือไม่"""
+    return bool(ACTIONS.get(action_name, {}).get("save"))
 
 
 def build_action_commands(

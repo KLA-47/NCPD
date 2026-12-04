@@ -23,10 +23,19 @@
    NDCS_SECRET_KEY=<ค่าที่สุ่มได้>
    NDCS_FERNET_KEY=<ค่าที่สุ่มได้>
    NDCS_SESSION_COOKIE_SECURE=true
+   NDCS_TRUST_PROXY=true
    NDCS_SSH_TIMEOUT=15
    NDCS_SSH_IDLE_TIMEOUT_MINUTES=30
+   NDCS_SSH_STRICT_HOST_KEY=true
+   NDCS_KNOWN_HOSTS_PATH=data/known_hosts
    ```
-   > **สำคัญ:** หากไม่กำหนด `NDCS_FERNET_KEY` ระบบจะสร้างไฟล์ `data/ndcs.key` อัตโนมัติ (สิทธิ์ `0600`) ห้ามนำ `.env`, `data/ndcs.db` และ `data/ndcs.key` ขึ้น Git โดยเด็ดขาด
+   > `NDCS_TRUST_PROXY=true` ใช้ได้เฉพาะเมื่อ Waitress ผูกกับ `127.0.0.1` และรับ traffic ผ่าน Nginx/IIS เท่านั้น
+4. สร้างบัญชี Owner คนแรกบนเครื่อง Server **ก่อน** เปิดให้เข้าถึงจากภายนอก:
+   ```bash
+   python scripts/create_admin.py --username owner --name "Network Owner"
+   ```
+   (หรือกำหนด `NDCS_SETUP_TOKEN` แล้วสร้างผ่านหน้าเว็บโดยกรอก Token)
+   > **สำคัญ:** หากไม่กำหนด `NDCS_FERNET_KEY` ระบบจะสร้างไฟล์ `data/ndcs.key` อัตโนมัติ (สิทธิ์ `0600`) ห้ามนำ `.env`, `data/ndcs.db`, `data/ndcs.key` และ `data/known_hosts` ขึ้น Git โดยเด็ดขาด
 
 ---
 
@@ -128,5 +137,6 @@ C:\opt\ndcs\deploy\windows\backup_ndcs.ps1 -AppDir "C:\opt\ndcs" -BackupRoot "C:
 ## 4. ขั้นตอนการกู้คืน (Restore)
 1. หยุดบริการ `NDCS` (`sudo systemctl stop ndcs` หรือ `Stop-Service NDCS`)
 2. คัดลอก `ndcs.db`, `ndcs.key` (หรือค่า `NDCS_FERNET_KEY` ใน `.env`) กลับไปยังตำแหน่งเดิม
-   - **หมายเหตุ:** ต้องใช้ `ndcs.key` / `NDCS_FERNET_KEY` ชุดเดียวกับตอนสำรอง มิฉะนั้นจะถอดรหัส `ssh_password` ในตาราง `DEVICE` ไม่ได้
+   - **หมายเหตุ:** ต้องใช้ `ndcs.key` / `NDCS_FERNET_KEY` ชุดเดียวกับตอนสำรอง มิฉะนั้นจะถอดรหัส `ssh_password` เดิมในตาราง `DEVICE` ไม่ได้ (เวอร์ชันปัจจุบันไม่เก็บรหัสผ่าน SSH แล้ว)
+   - คัดลอก `known_hosts` กลับไปที่ `data/` ด้วย มิฉะนั้นผู้ใช้ต้องยืนยัน Host Key ของทุกอุปกรณ์ใหม่
 3. ตรวจสอบสิทธิ์ไฟล์ (`chmod 600` / `icacls`) แล้วเริ่มบริการ `NDCS` ใหม่

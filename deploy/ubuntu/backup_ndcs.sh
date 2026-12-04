@@ -31,6 +31,12 @@ if [ -f "${APP_DIR}/data/ndcs.key" ]; then
     chmod 600 "${DEST}/ndcs.key"
 fi
 
+# สำรอง SSH Host Key ที่ยืนยันแล้ว (known_hosts)
+if [ -f "${APP_DIR}/data/known_hosts" ]; then
+    cp "${APP_DIR}/data/known_hosts" "${DEST}/known_hosts"
+    chmod 600 "${DEST}/known_hosts"
+fi
+
 if [ -f "${APP_DIR}/.env" ]; then
     cp "${APP_DIR}/.env" "${DEST}/.env"
     chmod 600 "${DEST}/.env"

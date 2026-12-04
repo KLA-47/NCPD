@@ -35,6 +35,11 @@
             <label for="auth-confirm">Confirm :</label>
             <input id="auth-confirm" type="password">
           </div>
+          <div id="auth-token-row" class="form-row" hidden>
+            <label for="auth-token">Setup Token :</label>
+            <input id="auth-token" type="password" autocomplete="off">
+          </div>
+          <p id="auth-hint" class="auth-hint" hidden></p>
 
           <div class="auth-actions">
             <button id="auth-submit" type="submit" class="btn btn-navy">Login</button>
@@ -56,7 +61,7 @@
       </div>
       <div class="topbar-right">
         <span id="admin-label" class="admin-label">Admin : -</span>
-        <button id="btn-add-admin" type="button" class="btn btn-top">Add Admin</button>
+        <button id="btn-add-admin" type="button" class="btn btn-top" hidden>Manage Admins</button>
         <button id="btn-history" type="button" class="btn btn-top">History</button>
         <button id="btn-new-window" type="button" class="btn btn-top btn-top-bold">+ New Window</button>
         <button id="btn-logout" type="button" class="btn btn-top">Logout</button>
@@ -115,6 +120,21 @@
               <select id="select-action"></select>
             </div>
             <div id="action-params" class="action-params"></div>
+            <div class="multi-target">
+              <label class="multi-toggle">
+                <input id="multi-mode" type="checkbox">
+                Apply to multiple connected devices
+              </label>
+              <div id="multi-panel" class="multi-panel" hidden>
+                <div class="multi-toolbar">
+                  <span>Select devices :</span>
+                  <button id="btn-multi-all" type="button" class="btn btn-small btn-navy">Select all</button>
+                  <button id="btn-multi-refresh" type="button" class="btn btn-small btn-navy">Refresh</button>
+                </div>
+                <div id="multi-list" class="multi-list"></div>
+                <p class="param-hint">เปิด + New Window แล้ว Connect อุปกรณ์อื่น ๆ จากนั้นกด Refresh เพื่อเลือกส่งคำสั่งพร้อมกัน</p>
+              </div>
+            </div>
             <div class="execute-row">
               <button id="btn-execute" type="button" class="btn btn-execute" disabled>EXECUTE</button>
             </div>
@@ -136,7 +156,7 @@
   <div id="history-modal" class="modal-backdrop" hidden>
     <div class="modal-window history-window">
       <div class="modal-titlebar">
-        <span>NDCS - Config History</span>
+        <span id="history-title">NDCS - Config History</span>
         <button id="btn-history-close" type="button" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
@@ -166,10 +186,24 @@
   <div id="add-admin-modal" class="modal-backdrop" hidden>
     <div class="modal-window add-admin-window">
       <div class="modal-titlebar">
-        <span>Create New Administrator</span>
+        <span>Manage Administrators</span>
         <button id="btn-add-admin-close" type="button" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
+        <div class="history-table-wrap admin-table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Name</th>
+                <th>Role</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="admin-tbody"></tbody>
+          </table>
+        </div>
+        <h3 class="modal-subtitle">Create New Administrator</h3>
         <form id="add-admin-form" class="auth-form" autocomplete="off">
           <div id="add-admin-error" class="inline-error" hidden></div>
           <div class="form-row">

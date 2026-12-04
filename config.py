@@ -74,6 +74,18 @@ class AppConfig:
     ssh_idle_timeout_minutes: int
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
+    # Token สำหรับสร้างแอดมินคนแรกผ่านหน้าเว็บ (ว่าง = สร้างผ่านเว็บได้เฉพาะ development จาก localhost)
+    setup_token: str = ""
+    # เชื่อถือ X-Forwarded-* เฉพาะเมื่อรันหลัง Reverse Proxy (Nginx/IIS) จริงเท่านั้น
+    trust_proxy: bool = False
+    # ตรวจสอบ SSH Host Key ของอุปกรณ์ (Trust On First Use + known_hosts)
+    ssh_strict_host_key: bool = True
+    known_hosts_path: Path | None = None
+
+    @property
+    def effective_known_hosts_path(self) -> Path:
+        """พาธไฟล์ known_hosts (ค่าเริ่มต้นอยู่โฟลเดอร์เดียวกับฐานข้อมูล)"""
+        return self.known_hosts_path or (self.db_path.parent / "known_hosts")
 
 
 def load_config(env_file: Path | None = None) -> AppConfig:
@@ -135,4 +147,10 @@ def load_config(env_file: Path | None = None) -> AppConfig:
         ),
         login_max_attempts=_parse_int(os.getenv("NDCS_LOGIN_MAX_ATTEMPTS"), 5),
         login_lockout_seconds=_parse_int(os.getenv("NDCS_LOGIN_LOCKOUT_SECONDS"), 300),
+        setup_token=os.getenv("NDCS_SETUP_TOKEN", "").strip(),
+        trust_proxy=_parse_bool(os.getenv("NDCS_TRUST_PROXY"), default=False),
+        ssh_strict_host_key=_parse_bool(os.getenv("NDCS_SSH_STRICT_HOST_KEY"), default=True),
+        known_hosts_path=_resolve_path(
+            os.getenv("NDCS_KNOWN_HOSTS_PATH"), ("data", "known_hosts"), base_dir=BASE_DIR
+        ),
     )

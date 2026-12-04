@@ -11,3 +11,4 @@ data/*.key
 *.key
 .pytest_cache/
 *.log
+data/known_hosts

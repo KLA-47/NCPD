@@ -14,6 +14,7 @@ $PythonExe = Join-Path $AppDir ".venv\Scripts\python.exe"
 $DbPath = Join-Path $AppDir "data\ndcs.db"
 $KeyPath = Join-Path $AppDir "data\ndcs.key"
 $EnvPath = Join-Path $AppDir ".env"
+$KnownHostsPath = Join-Path $AppDir "data\known_hosts"
 
 $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 $Dest = Join-Path $BackupRoot $Stamp
@@ -30,6 +31,10 @@ if (Test-Path $DbPath) {
 
 if (Test-Path $KeyPath) {
     Copy-Item -Path $KeyPath -Destination (Join-Path $Dest "ndcs.key") -Force
+}
+
+if (Test-Path $KnownHostsPath) {
+    Copy-Item -Path $KnownHostsPath -Destination (Join-Path $Dest "known_hosts") -Force
 }
 
 if (Test-Path $EnvPath) {

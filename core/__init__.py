@@ -13,7 +13,9 @@ from core.builders import (
     build_interface_ip,
     build_show,
     build_shutdown,
+    build_save_config,
     build_static_route,
+    is_save_action,
 )
 from core.netmiko_wrapper import (
     CISCO_ERR_RE,
@@ -71,8 +73,10 @@ __all__ = [
     "build_interface_ip",
     "build_show",
     "build_shutdown",
+    "build_save_config",
     "build_static_route",
     "detect_cli_errors",
+    "is_save_action",
     "resolve_device_type",
     "v_description",
     "v_host",
