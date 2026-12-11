@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     สคริปต์สำรองฐานข้อมูล SQLite และไฟล์กุญแจสำคัญของระบบ NDCS (Windows Server)
 #>

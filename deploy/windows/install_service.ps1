@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     ติดตั้ง NDCS เป็นบริการบน Windows Server (ใช้ NSSM หากมี หรือ Scheduled Task) และตั้งค่า Firewall
 #>
